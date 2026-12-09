@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prezentace</title>
+<style>
+  /* Catppuccin Mocha – https://catppuccin.com/palette */
+  :root {
+    --crust: #11111b; --mantle: #181825; --base: #1e1e2e;
+    --surface0: #313244; --surface1: #45475a; --overlay0: #6c7086;
+    --subtext0: #a6adc8; --text: #cdd6f4;
+    --mauve: #cba6f7; --lavender: #b4befe; --peach: #fab387;
+    color-scheme: dark;
+  }
+  /* VUT font is commercial (BC Vafle), so it's NOT bundled in this public repo.
+     It renders only where it's installed locally; everyone else gets system-ui. */
+  body {
+    margin: 0; background: var(--base); color: var(--text);
+    font: 16px/1.45 "Vafle VUT", "VafleVUT", "BC Vafle", "Vafle",
+          system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; color: var(--mauve); }
+  .sub { color: var(--subtext0); margin: 0 0 20px; font-size: .9rem; }
+  .search {
+    position: sticky; top: 0; padding: 8px 0 12px; background: var(--base); z-index: 1;
+  }
+  input {
+    width: 100%; padding: 12px 14px; font: inherit; color: var(--text);
+    background: var(--mantle); border: 1px solid var(--surface0); border-radius: 10px;
+    outline: none;
+  }
+  input::placeholder { color: var(--overlay0); }
+  input:focus { border-color: var(--mauve); }
+  ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  li {
+    display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+    background: var(--mantle); border: 1px solid var(--surface0); border-radius: 10px;
+    transition: border-color .15s;
+  }
+  li:hover { border-color: var(--surface1); }
+  .info { flex: 1; min-width: 0; }
+  .name {
+    font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--text); text-decoration: none; display: block;
+  }
+  .name:hover { color: var(--lavender); }
+  .meta { color: var(--subtext0); font-size: .82rem; margin-top: 2px; }
+  .tag {
+    display: inline-block; padding: 0 6px; margin-right: 6px; border-radius: 4px;
+    background: var(--surface0); color: var(--peach); font-size: .75rem;
+  }
+  .dl {
+    flex-shrink: 0; padding: 8px 12px; border-radius: 8px; font-size: .9rem;
+    background: var(--mauve); color: var(--crust); text-decoration: none; font-weight: 600;
+  }
+  .dl:hover { background: var(--lavender); }
+  .empty { color: var(--overlay0); text-align: center; padding: 32px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Prezentace</h1>
+  <p class="sub" id="count">Načítám…</p>
+  <div class="search">
+    <input id="q" type="search" placeholder="Hledat podle názvu nebo složky…  ( / )" autofocus autocomplete="off">
+  </div>
+  <ul id="list"></ul>
+  <p class="empty" id="empty" hidden></p>
+</main>
+<script>
+  const list = document.getElementById("list");
+  const q = document.getElementById("q");
+  const empty = document.getElementById("empty");
+  const count = document.getElementById("count");
+  let files = [];
+
+  // Diacritics-insensitive matching, so "prezentace" finds "Přezentace"
+  const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+  const fmtSize = b => b < 1024 * 1024
+    ? (b / 1024).toFixed(0) + " kB"
+    : (b / 1024 / 1024).toFixed(1) + " MB";
+
+  // Encode each path segment separately so spaces/diacritics in names work
+  const href = p => p.split("/").map(encodeURIComponent).join("/");
+
+  function render() {
+    // Every space-separated word must match somewhere in folder + name
+    const words = norm(q.value).split(/\s+/).filter(Boolean);
+    const hits = files.filter(f => words.every(w => f._key.includes(w)));
+
+    list.replaceChildren(...hits.map(f => {
+      const li = document.createElement("li");
+      const info = document.createElement("div");
+      info.className = "info";
+
+      const a = document.createElement("a");
+      a.className = "name";
+      a.href = href(f.path);
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.textContent = f.name.replace(/\.pdf$/i, "");
+      a.title = "Otevřít v prohlížeči";
+
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      if (f.folder) {
+        const t = document.createElement("span");
+        t.className = "tag";
+        t.textContent = f.folder;
+        meta.append(t);
+      }
+      meta.append([fmtSize(f.size), f.date].filter(Boolean).join(" · "));
+      info.append(a, meta);
+
+      const dl = document.createElement("a");
+      dl.className = "dl";
+      dl.href = href(f.path);
+      dl.download = f.name;
+      dl.textContent = "Stáhnout";
+
+      li.append(info, dl);
+      return li;
+    }));
+
+    empty.hidden = hits.length > 0;
+    empty.textContent = files.length ? "Nic nenalezeno." : "Zatím tu nejsou žádná PDF.";
+  }
+
+  fetch("files.json", { cache: "no-store" })
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(data => {
+      files = data.map(f => ({ ...f, _key: norm(f.folder + " " + f.name) }));
+      count.textContent = files.length + " souborů";
+      render();
+    })
+    .catch(() => {
+      count.textContent = "Nepodařilo se načíst files.json.";
+      render();
+    });
+
+  q.addEventListener("input", render);
+  // "/" jumps to search, Esc clears it
+  document.addEventListener("keydown", e => {
+    if (e.key === "/" && document.activeElement !== q) { e.preventDefault(); q.focus(); }
+    if (e.key === "Escape") { q.value = ""; render(); }
+  });
+</script>
+</body>
+</html>
